@@ -1,0 +1,108 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  
+}
+
+enum UserRole {
+  ADMIN
+  STAFF
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  BANK_TRANSFER
+  OTHER
+}
+
+model User {
+  id           String    @id @default(uuid())
+  firstName    String
+  lastName     String
+  email        String    @unique
+  password     String
+  role         UserRole  @default(STAFF)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  appointments Appointment[] @relation("CreatedByAppointments")
+  payments     Payment[]     @relation("RecordedByPayments")
+}
+
+model Client {
+  id            String        @id @default(uuid())
+  firstName     String
+  lastName      String
+  email         String?       @unique
+  phone         String?
+  notes         String?
+  isActive      Boolean       @default(true)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  appointments  Appointment[]
+  payments      Payment[]
+}
+
+model Appointment {
+  id            String             @id @default(uuid())
+  title         String
+  description   String?
+  startTime     DateTime
+  endTime       DateTime
+  status        AppointmentStatus  @default(PENDING)
+  location      String?
+  notes         String?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  clientId      String
+  createdById   String
+
+  client        Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  createdBy     User               @relation("CreatedByAppointments", fields: [createdById], references: [id])
+
+  @@index([clientId])
+  @@index([createdById])
+  @@index([startTime, endTime])
+}
+
+model Payment {
+  id            String         @id @default(uuid())
+  amount        Decimal        @db.Decimal(10, 2)
+  status        PaymentStatus  @default(PENDING)
+  method        PaymentMethod
+  description   String?
+  paymentDate   DateTime       @default(now())
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  clientId      String
+  recordedById  String
+
+  client        Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  recordedBy    User           @relation("RecordedByPayments", fields: [recordedById], references: [id])
+
+  @@index([clientId])
+  @@index([recordedById])
+  @@index([paymentDate])
+}
