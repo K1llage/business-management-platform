@@ -1,4 +1,9 @@
 import prisma from "../lib/prisma";
+import { enqueueAppointmentCreatedEmail } from "../jobs/appointmentEmail.job";
+import { getCache, setCache, deleteCache } from "../lib/cache";
+import { CACHE_KEYS } from "../cache/cacheKeys";
+import { AppError } from "../utils/AppError";
+
 
 type CreateAppointmentInput = {
   title: string;
@@ -54,7 +59,7 @@ const checkAppointmentConflict = async ({
   });
 
   if (conflictingAppointment) {
-    throw new Error("This client already has an overlapping appointment");
+    throw new AppError("This client already has an overlapping appointment", 404);
   }
 };
 
@@ -64,7 +69,7 @@ export const createAppointment = async (data: CreateAppointmentInput) => {
   });
 
   if (!client) {
-    throw new Error("Client not found");
+    throw new AppError("Client not found", 404);
   }
 
   const user = await prisma.user.findUnique({
@@ -72,24 +77,24 @@ export const createAppointment = async (data: CreateAppointmentInput) => {
   });
 
   if (!user) {
-    throw new Error("User not found");
+    throw new AppError("User not found", 404);
   }
 
   const start = new Date(data.startTime);
   const end = new Date(data.endTime);
 
   if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-    throw new Error("Invalid startTime or endTime");
+    throw new AppError("Invalid startTime or endTime", 400);
   }
 
   if (end <= start) {
-    throw new Error("endTime must be later than startTime");
+    throw new AppError("endTime must be later than startTime", 400);
   }
 
   const now = new Date();
 
   if (start < now) {
-    throw new Error("startTime cannot be in the past");
+    throw new AppError("startTime cannot be in the past", 400);
   }
 
   await checkAppointmentConflict({
@@ -97,10 +102,6 @@ export const createAppointment = async (data: CreateAppointmentInput) => {
     start,
     end,
   });
-
-  if (start < now) {
-    throw new Error("startTime cannot be in the past");
-  }
 
   const appointment = await prisma.appointment.create({
     data: {
@@ -128,10 +129,42 @@ export const createAppointment = async (data: CreateAppointmentInput) => {
     },
   });
 
+  if (!appointment.client.email) {
+  throw new AppError("Client email is required", 400);
+}
+
+await deleteCache(CACHE_KEYS.APPOINTMENTS_ALL);
+
+ try {
+  await enqueueAppointmentCreatedEmail({
+    appointmentId: appointment.id,
+    clientName: `${appointment.client.firstName} ${appointment.client.lastName}`,
+    clientEmail: appointment.client.email,
+    createdByName: `${appointment.createdBy.firstName} ${appointment.createdBy.lastName}`,
+    createdByEmail: appointment.createdBy.email,
+    title: appointment.title,
+    startTime: appointment.startTime.toISOString(),
+    endTime: appointment.endTime.toISOString(),
+    location: appointment.location ?? undefined,
+  });
+} catch (error) {
+  console.error("Failed to enqueue appointment email job:", error);
+}
   return appointment;
 };
 
 export const getAllAppointments = async () => {
+  const cachedAppointments = await getCache<any[]>(
+    CACHE_KEYS.APPOINTMENTS_ALL
+  );
+
+  if (cachedAppointments) {
+    console.log("Appointments served from cache");
+    return cachedAppointments;
+  }
+
+  console.log("Appointments served from database");
+
   const appointments = await prisma.appointment.findMany({
     orderBy: {
       startTime: "asc",
@@ -150,10 +183,23 @@ export const getAllAppointments = async () => {
     },
   });
 
+  await setCache(CACHE_KEYS.APPOINTMENTS_ALL, appointments, 60);
+
   return appointments;
 };
 
 export const getAppointmentById = async (id: string) => {
+  const cacheKey = CACHE_KEYS.APPOINTMENT_BY_ID(id);
+
+  const cachedAppointment = await getCache<any>(cacheKey);
+
+  if (cachedAppointment) {
+    console.log("Appointment detail served from cache");
+    return cachedAppointment;
+  }
+
+  console.log("Appointment detail served from database");
+
   const appointment = await prisma.appointment.findUnique({
     where: { id },
     include: {
@@ -171,8 +217,10 @@ export const getAppointmentById = async (id: string) => {
   });
 
   if (!appointment) {
-    throw new Error("Appointment not found");
+    throw new AppError("Appointment not found", 404);
   }
+
+  await setCache(cacheKey, appointment, 60);
 
   return appointment;
 };
@@ -186,7 +234,7 @@ export const updateAppointment = async (
   });
 
   if (!existingAppointment) {
-    throw new Error("Appointment not found");
+    throw new AppError("Appointment not found", 404);
   }
 
   if (data.clientId) {
@@ -195,7 +243,7 @@ export const updateAppointment = async (
     });
 
     if (!client) {
-      throw new Error("Client not found");
+      throw new AppError("Client not found", 404);
     }
   }
 
@@ -208,11 +256,11 @@ export const updateAppointment = async (
     : existingAppointment.endTime;
 
   if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-    throw new Error("Invalid startTime or endTime");
+    throw new AppError("Invalid startTime or endTime", 400);
   }
 
   if (end <= start) {
-    throw new Error("endTime must be later than startTime");
+    throw new AppError("endTime must be later than startTime", 400);
   }
 
   await checkAppointmentConflict({
@@ -248,8 +296,12 @@ export const updateAppointment = async (
     },
   });
 
+  await deleteCache(CACHE_KEYS.APPOINTMENTS_ALL);
+  await deleteCache(CACHE_KEYS.APPOINTMENT_BY_ID(id));
+
   return updatedAppointment;
 };
+
 
 export const deleteAppointment = async (id: string) => {
   const existingAppointment = await prisma.appointment.findUnique({
@@ -257,12 +309,14 @@ export const deleteAppointment = async (id: string) => {
   });
 
   if (!existingAppointment) {
-    throw new Error("Appointment not found");
+    throw new AppError("Appointment not found", 404);
   }
 
   await prisma.appointment.delete({
     where: { id },
   });
 
+  await deleteCache(CACHE_KEYS.APPOINTMENTS_ALL);
+  await deleteCache(CACHE_KEYS.APPOINTMENT_BY_ID(id));
   return { message: "Appointment deleted successfully" };
 };

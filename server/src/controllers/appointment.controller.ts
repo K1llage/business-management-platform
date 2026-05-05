@@ -1,4 +1,4 @@
-import { Response, Request } from "express";
+import { Response, Request, NextFunction } from "express";
 import { AuthRequest } from "../middlewares/auth.middleware";
 import {
   createAppointment,
@@ -10,7 +10,8 @@ import {
 
 export const createAppointmentController = async (
   req: AuthRequest,
-  res: Response
+  res: Response,
+  next: NextFunction
 ) => {
   try {
     const appointment = await createAppointment({
@@ -19,16 +20,9 @@ export const createAppointmentController = async (
     });
 
     res.status(201).json(appointment);
-  } catch (error: any) {
-  if (
-    error.message === "Client not found" ||
-    error.message === "User not found"
-  ) {
-    return res.status(404).json({ message: error.message });
+  } catch (error) {
+    next(error);
   }
-
-  res.status(400).json({ message: error.message });
-}
 };
 
 export const getAllAppointmentsController = async (
@@ -45,13 +39,14 @@ export const getAllAppointmentsController = async (
 
 export const getAppointmentByIdController = async (
   req: Request<{ id: string }>,
-  res: Response
+  res: Response,
+  next: NextFunction
 ) => {
   try {
     const appointment = await getAppointmentById(req.params.id);
     res.status(200).json(appointment);
-  } catch (error: any) {
-    res.status(404).json({ message: error.message });
+  } catch (error) {
+    next(error);
   }
 };
 
