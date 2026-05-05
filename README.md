@@ -138,6 +138,16 @@ Password: Admin123!
 - Calendar view for appointments
 - Reporting/export features
 
+## Production-ready improvements
+
+- Asynchronous email jobs with BullMQ and Redis
+- Redis caching using cache-aside pattern
+- Cache invalidation on create/update/delete operations
+- Unit tests for appointment service and queue behavior
+- Worker processor tests
+- API route tests with Jest and Supertest
+
+
 ## Screenshots
 
 ### Login
@@ -158,3 +168,4 @@ Password: Admin123!
 ## Why I Built This
 
 This project was built to simulate a real-world business management system and demonstrate full-stack development skills, including authentication, database design, API architecture, validation, and frontend state management.
+
